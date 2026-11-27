@@ -171,12 +171,28 @@ module.exports = async function handler(req, res) {
         .filter(Boolean)
     ));
 
-    const results = { emailSent: false, emailCount: 0, sheetsSynced: false };
+    const results = {
+      emailSent: false,
+      emailCount: 0,
+      targetEmailsCount: targetEmails.length,
+      emailError: "",
+      sheetsSynced: false
+    };
     const jobs = [];
 
     // 3. Envío de correo por Resend en segundo plano
     const resendKey = process.env.RESEND_API_KEY;
     const resendFrom = process.env.RESEND_FROM || "AVISO EN LINEA <onboarding@resend.dev>";
+    if (action === "created") {
+      if (!allowEmail) {
+        results.emailError = "Aviso fuera de ventana de envío (>30 min).";
+      } else if (!resendKey) {
+        results.emailError = "Falta RESEND_API_KEY en las variables de entorno de Vercel.";
+      } else if (!targetEmails.length) {
+        results.emailError = "Ningún destinatario seleccionado tiene correo válido en Supabase.";
+      }
+    }
+
     if (allowEmail && resendKey && targetEmails.length) {
       const typeNames = { mantenimiento: "Mantenimiento", "5s": "5S / Orden", seguridad: "Seguridad" };
       const subject = `[${report.code}] Aviso de ${typeNames[report.type] || report.type} · ${report.equipment} (${String(report.severity).toUpperCase()})`;
@@ -202,8 +218,17 @@ module.exports = async function handler(req, res) {
           } else {
             const errTxt = await r.text().catch(() => "");
             console.warn("[Resend] error:", r.status, errTxt);
+            try {
+              const errJson = JSON.parse(errTxt);
+              results.emailError = errJson.message || errJson.name || ("Resend HTTP " + r.status);
+            } catch (e) {
+              results.emailError = errTxt || ("Resend HTTP " + r.status);
+            }
           }
-        }).catch(err => console.warn("[Resend] exception:", err))
+        }).catch(err => {
+          console.warn("[Resend] exception:", err);
+          results.emailError = err && err.message ? err.message : "Error de red con Resend.";
+        })
       );
     }
 

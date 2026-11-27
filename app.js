@@ -1812,6 +1812,20 @@
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ code: report.code, action: "created" })
+        }).then(function (r) {
+          if (!r.ok) {
+            console.warn("[Notify] HTTP", r.status);
+            return null;
+          }
+          return r.json();
+        }).then(function (data) {
+          if (!data) return;
+          if (data.emailSent) {
+            toast("Correo enviado a " + data.emailCount + " destinatario(s).", "ok");
+          } else if (data.emailError && chosenRecipients.some(function (rec) { return !!rec.email; })) {
+            console.warn("[Notify] email no enviado:", data);
+            toast("Aviso guardado, pero no se envió el mail: " + data.emailError, "warn");
+          }
         }).catch(function () {});
       }
       return Promise.all(photoEntries.map(function (pe, idx) {
@@ -2748,7 +2762,10 @@
         return '<div class="sup-item">' +
           '<div class="sup-item-main"><strong>' + esc(s.name) + '</strong>' +
           "<small>" + esc(contactParts.join(" · ")) + "</small></div>" +
-          '<button class="btn btn-danger btn-sm" type="button" data-remove-sup="' + esc(s.id) + '">Quitar</button></div>';
+          '<div class="user-item-actions">' +
+          '<button class="btn btn-light btn-sm" type="button" data-edit-sup="' + esc(s.id) + '">Editar</button>' +
+          '<button class="btn btn-danger btn-sm" type="button" data-remove-sup="' + esc(s.id) + '">Quitar</button>' +
+          "</div></div>";
       }).join("");
 
       return '<details class="sup-group" open>' +
@@ -2802,6 +2819,89 @@
       renderConfig();
       toast("Supervisor agregado: " + name, "ok");
     });
+  }
+
+  function openEditSupervisorModal(supId) {
+    if (!isAdmin()) { toast("Solo el Administrador puede editar supervisores.", "error"); return; }
+    var sup = (state.settings.supervisors || []).filter(function (s) { return s.id === supId; })[0];
+    var s = session();
+    if (!sup || !sb || !s || !s.token) return;
+
+    var baseAreas = [
+      { id: "mantenimiento", label: "Mantenimiento" },
+      { id: "5s", label: "Producción (5S)" },
+      { id: "seguridad", label: "Seguridad e Higiene" }
+    ];
+    var allAreas = baseAreas.concat(state.settings.customAreas || []);
+    var areaOptions = allAreas.map(function (a) {
+      return '<option value="' + esc(a.id) + '"' + (sup.area === a.id ? " selected" : "") + ">" + esc(a.label) + "</option>";
+    }).join("");
+
+    var shifts = ["Todos los turnos", "Turno Mañana", "Turno Tarde", "Turno Noche", "Turno Central"];
+    var shiftOptions = shifts.map(function (sh) {
+      return '<option value="' + esc(sh) + '"' + ((sup.shift || "Todos los turnos") === sh ? " selected" : "") + ">" + esc(sh) + "</option>";
+    }).join("");
+
+    openModal({
+      title: "Editar receptor · " + sup.name,
+      body:
+        '<div class="field"><label for="modal-sup-name">Nombre y apellido / Cargo</label>' +
+        '<input id="modal-sup-name" type="text" maxlength="70" value="' + esc(sup.name) + '" /></div>' +
+        '<div class="field mt-2"><label for="modal-sup-area">Área / Rol</label>' +
+        '<select id="modal-sup-area">' + areaOptions + "</select></div>" +
+        '<div class="field mt-2"><label for="modal-sup-phone">Número de WhatsApp <span class="opt">(sin + ni espacios)</span></label>' +
+        '<input id="modal-sup-phone" type="tel" inputmode="tel" maxlength="24" value="' + esc(sup.phone || "") + '" placeholder="Ej.: 5492645550101" /></div>' +
+        '<div class="field mt-2"><label for="modal-sup-email">Correo electrónico <span class="opt">(para aviso vía Resend)</span></label>' +
+        '<input id="modal-sup-email" type="email" maxlength="120" value="' + esc(sup.email || "") + '" placeholder="Ej.: jperez@sanlorenzo.com" /></div>' +
+        '<div class="field mt-2"><label for="modal-sup-shift">Turno asignado</label>' +
+        '<select id="modal-sup-shift">' + shiftOptions + "</select></div>" +
+        '<small class="error mt-2" id="modal-sup-err"></small>',
+      confirmText: "Guardar cambios",
+      onConfirm: function () {
+        var name = (($("#modal-sup-name") || {}).value || "").trim();
+        var area = ($("#modal-sup-area") || {}).value || "mantenimiento";
+        var phone = (($("#modal-sup-phone") || {}).value || "").replace(/[^\d]/g, "");
+        var email = (($("#modal-sup-email") || {}).value || "").trim().toLowerCase();
+        var shift = ($("#modal-sup-shift") || {}).value || "Todos los turnos";
+        var errEl = $("#modal-sup-err");
+
+        var fail = function (msg) {
+          if (errEl) { errEl.textContent = msg; errEl.classList.add("visible"); }
+          toast(msg, "error");
+          return false;
+        };
+
+        if (name.length < 3) return fail("Ingresá el nombre o cargo del supervisor.");
+        if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("Ingresá un correo electrónico válido.");
+        if (phone.length < 8 && !email) return fail("Ingresá un número de WhatsApp válido o un correo electrónico.");
+
+        sb.rpc("rpc_admin_upsert_supervisor", {
+          p_token: s.token,
+          p_id: sup.id,
+          p_name: name,
+          p_area: area,
+          p_shift: shift,
+          p_phone: phone,
+          p_email: email
+        }).then(function (res) {
+          if (res.error || !res.data || !res.data.ok) {
+            toast((res.data && res.data.error) || "Error al actualizar supervisor en Supabase.", "error");
+            return;
+          }
+          sup.name = name;
+          sup.area = area;
+          sup.shift = shift;
+          sup.phone = phone;
+          sup.email = email;
+          saveState();
+          renderSupervisorsList();
+          renderConfig();
+          toast("Receptor actualizado: " + name, "ok");
+        });
+        return true;
+      }
+    });
+    setTimeout(function () { if ($("#modal-sup-name")) $("#modal-sup-name").focus(); }, 60);
   }
 
   function renderAdminUsers() {
@@ -3195,6 +3295,12 @@
         renderCustomAreasList();
         toast("Categoría eliminada.", "ok");
       });
+      return;
+    }
+
+    var editSup = target.closest("[data-edit-sup]");
+    if (editSup) {
+      openEditSupervisorModal(editSup.getAttribute("data-edit-sup"));
       return;
     }
 
