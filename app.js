@@ -584,7 +584,7 @@
         saveState(true);
         return localRep;
       });
-    }).catch(function () { return null; });
+    }, function () { return null; });
   }
 
   function sbMarkWhatsapp(code, recipientName) {
@@ -2137,7 +2137,7 @@
             renderTracking(cleanCode);
           } else {
             var r = $("#aviso-root");
-            if (r && parseHash().view === "aviso") {
+            if (r && parseHash().name === "aviso") {
               r.innerHTML = '<div class="card card-pad"><h1 class="h2">No encontramos el aviso</h1>' +
                 '<p class="muted">Revisá el número (formato PR-2026-0000). Si lo cargó otro celular, pedile el link de seguimiento.</p>' +
                 '<div class="row-actions mt-3"><a class="btn btn-primary" href="#/trazabilidad">Volver a Trazabilidad</a>' +
