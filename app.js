@@ -124,6 +124,7 @@
     asignacion: "Aviso recibido por el área",
     comentario: "Seguimiento del área",
     estado: "Actualización de estado",
+    rechazo: "Resolución rechazada por el operario",
     evidencia: "Evidencia adjuntada",
     importado: "Importado desde link",
     compartido: "Link para el panel copiado"
@@ -2045,6 +2046,9 @@
   }
 
   function timelineEventTitle(ev) {
+    if (ev.action === "rechazo" || (ev.action === "estado" && /^Soluci[oó]n rechazada/i.test(ev.note || ""))) {
+      return "Resolución rechazada por el operario";
+    }
     if (ev.action === "estado") {
       if (ev.toStatus === "en_proceso") return "Trabajando en el aviso / En ejecución";
       if (ev.toStatus === "resuelto") return "Solución informada por el área (pendiente de cierre)";
@@ -2063,7 +2067,9 @@
     if (!visible.length) visible = report.events.slice();
     var events = visible.slice().sort(function (a, b) { return new Date(a.at) - new Date(b.at); });
     return '<ol class="timeline">' + events.map(function (ev) {
+      var isReject = ev.action === "rechazo" || (ev.action === "estado" && /^Soluci[oó]n rechazada/i.test(ev.note || ""));
       return "<li><div class=\"timeline-head\"><strong>" + esc(timelineEventTitle(ev)) + "</strong>" +
+        (isReject ? ' <span class="badge b-critica"><i></i>Rechazado · Devuelto</span>' : "") +
         (ev.toStatus && STATUSES[ev.toStatus] ? badgeStatus(ev.toStatus, true) : "") +
         "<time>" + esc(fmtDT(ev.at)) + "</time></div>" +
         (ev.note ? "<p>" + esc(ev.note) + "</p>" : "") +
@@ -2170,7 +2176,7 @@
       '<div class="mt-3">' + (s
         ? (canManage(report.type)
           ? '<a class="btn btn-dark btn-block" href="#/panel/' + encodeURIComponent(report.code) + '">Gestionar este aviso</a>'
-          : '<div class="locked-note">Tu rol (' + esc(ROLES[s.role].label) + ") no puede gestionar avisos de " + esc(TYPES[report.type].label) + ". Podés verlos y sumar comentarios desde la gestión.</div>")
+          : '<div class="locked-note">Tu rol (' + esc(ROLES[s.role].label) + ") no puede gestionar avisos de " + esc(TYPES[report.type].label) + ". Solo el área correspondiente o el Administrador pueden gestionarlo.</div>")
         : '<a class="btn btn-light btn-block" href="#/login">Ingresar al panel de gestión</a>') + "</div></section>" +
       "</aside></div>";
     hydratePhotos(root);
@@ -2612,12 +2618,12 @@
       var author = report.employeeName + " (Operario)";
       var evNote = approve
         ? (note ? "Conformidad del operario: " + note : "El operario verificó la solución y confirmó el cierre definitivo.")
-        : ("Solución rechazada por el operario: " + note);
+        : ("Motivo del rechazo: " + note);
       updateReport(report.code, {
         status: newStatus,
         resolvedAt: approve ? (res.data.resolved_at || report.resolvedAt || iso(new Date())) : null
       }, {
-        action: "estado",
+        action: approve ? "estado" : "rechazo",
         author: author,
         toStatus: newStatus,
         note: evNote

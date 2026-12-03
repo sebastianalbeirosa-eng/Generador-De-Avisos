@@ -1328,7 +1328,7 @@ begin
     where id = v_rep.id;
   else
     v_new_status := 'en_proceso';
-    v_ev_note := 'Solución rechazada por el operario: ' || v_note;
+    v_ev_note := 'Motivo del rechazo: ' || v_note;
     update public.reports
     set status = 'en_proceso',
         resolved_at = null,
@@ -1337,7 +1337,14 @@ begin
   end if;
 
   insert into public.report_events (report_id, action, author, note, to_status, created_at)
-  values (v_rep.id, 'estado', v_author, v_ev_note, v_new_status, v_now);
+  values (
+    v_rep.id,
+    case when coalesce(p_approve, false) then 'estado' else 'rechazo' end,
+    v_author,
+    v_ev_note,
+    v_new_status,
+    v_now
+  );
 
   return jsonb_build_object(
     'ok', true,
