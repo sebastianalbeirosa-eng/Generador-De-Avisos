@@ -593,8 +593,12 @@
     }).catch(function () { return { ok: false, error: "Error de conexión con Supabase." }; });
   }
 
+  var sbSyncing = false;
+  var sbSyncedOnce = false;
+
   function syncFromSupabase() {
     if (!sb) return Promise.resolve(false);
+    sbSyncing = true;
     return Promise.all([
       sb.from("reports").select("*").order("created_at", { ascending: false }),
       sb.from("report_events").select("*").order("created_at", { ascending: true }),
@@ -642,12 +646,17 @@
         });
       }
 
+      sbSyncing = false;
+      sbSyncedOnce = true;
       saveState(true);
       route();
       renderSessionBox();
       return true;
     }).catch(function (err) {
+      sbSyncing = false;
+      sbSyncedOnce = true;
       console.warn("[Supabase] sync exception", err);
+      route();
       return false;
     });
   }
@@ -1781,33 +1790,29 @@
       addEvent(report, "evidencia", form.employeeName, photoEntries.length + " foto(s) adjuntada(s) como prueba visual.", null);
     }
 
-    // Disparo automático sincrónico de WhatsApp al registrar (evita bloqueo de ventanas emergentes)
-    if (chosenRecipients.length) {
-      chosenRecipients.forEach(function (rec, idx) {
-        var phone = String(rec.phone || "").replace(/[^\d]/g, "");
-        var text = encodeURIComponent(waMessage(report, rec.name));
-        var url = phone ? ("https://wa.me/" + phone + "?text=" + text) : ("https://wa.me/?text=" + text);
-        var win = window.open(url, "_blank", "noopener");
-        if (win || idx === 0) {
-          rec.sentAt = iso(new Date());
-          report.whatsappSentAt = report.whatsappSentAt || rec.sentAt;
-          addEvent(report, "aviso", "Notificación WhatsApp", "Alerta enviada automáticamente a " + rec.name + ".", null);
-        }
-      });
-    }
-
-    saveState();
-    showSuccess(report);
-
     var submitBtn = $("#btn-submit");
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Registrando…"; }
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Registrando en servidor…"; }
+
     sbSyncNewReport(report, photoEntries).then(function (okCloud) {
+      if (chosenRecipients.length) {
+        chosenRecipients.forEach(function (rec, idx) {
+          var phone = String(rec.phone || "").replace(/[^\d]/g, "");
+          var text = encodeURIComponent(waMessage(report, rec.name));
+          var url = phone ? ("https://wa.me/" + phone + "?text=" + text) : ("https://wa.me/?text=" + text);
+          var win = window.open(url, "_blank", "noopener");
+          if (win || idx === 0) {
+            rec.sentAt = iso(new Date());
+            report.whatsappSentAt = report.whatsappSentAt || rec.sentAt;
+            addEvent(report, "aviso", "Notificación WhatsApp", "Alerta enviada a " + rec.name + ".", null);
+            if (okCloud) sbMarkWhatsapp(report.code, rec.name);
+          }
+        });
+      }
+
+      saveState();
+      showSuccess(report);
+
       if (okCloud) {
-        if (chosenRecipients.length) {
-          chosenRecipients.forEach(function (rec) {
-            if (rec.sentAt) sbMarkWhatsapp(report.code, rec.name);
-          });
-        }
         fetch("/api/notify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1828,6 +1833,7 @@
           }
         }).catch(function () {});
       }
+
       return Promise.all(photoEntries.map(function (pe, idx) {
         return idbPut(pe.id, pe.dataUrl).then(function (ok) {
           if (!ok && report.photos[idx]) report.photos[idx].inline = pe.dataUrl;
@@ -2041,17 +2047,33 @@
     }).join("") + "</dl>";
   }
 
+  var trackingRetryCode = "";
+
   function renderTracking(code) {
     var root = $("#aviso-root");
     if (!root) return;
-    var report = getReport(code);
+    var cleanCode = String(code || "").trim().toUpperCase();
+    var report = getReport(cleanCode);
     if (!report) {
+      if (sb && (sbSyncing || !sbSyncedOnce)) {
+        root.innerHTML = '<div class="card card-pad"><h1 class="h2">Buscando aviso…</h1>' +
+          '<p class="muted">Consultando <strong>' + esc(cleanCode) + '</strong> en el servidor.</p></div>';
+        return;
+      }
+      if (sb && cleanCode && trackingRetryCode !== cleanCode) {
+        trackingRetryCode = cleanCode;
+        root.innerHTML = '<div class="card card-pad"><h1 class="h2">Buscando aviso…</h1>' +
+          '<p class="muted">Sincronizando <strong>' + esc(cleanCode) + '</strong> desde Supabase…</p></div>';
+        syncFromSupabase();
+        return;
+      }
       root.innerHTML = '<div class="card card-pad"><h1 class="h2">No encontramos el aviso</h1>' +
         '<p class="muted">Revisá el número (formato PR-2026-0000). Si lo cargó otro celular, pedile el link de seguimiento.</p>' +
         '<div class="row-actions mt-3"><a class="btn btn-primary" href="#/trazabilidad">Volver a Trazabilidad</a>' +
         '<a class="btn btn-light" href="#/reportar">Cargar un aviso</a></div></div>';
       return;
     }
+    trackingRetryCode = "";
     var due = dueInfo(report);
     var s = session();
     root.innerHTML =
