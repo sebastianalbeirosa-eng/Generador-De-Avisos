@@ -1245,7 +1245,11 @@
 
   function badgeType(type) { var t = TYPES[type]; return '<span class="badge b-' + (type === "5s" ? "5s" : type === "seguridad" ? "seg" : "mant") + '">' + esc(t.short) + "</span>"; }
   function badgeSeverity(sev) { return '<span class="badge b-' + sev + '"><i></i>' + esc(SEVERITIES[sev].label) + "</span>"; }
-  function badgeStatus(status) { var s = STATUSES[status]; return '<span class="badge ' + s.cls + '"><i></i>' + esc(s.label) + "</span>"; }
+  function badgeStatus(status, isHistory) {
+    var s = STATUSES[status];
+    return '<span class="badge ' + s.cls + '"><i></i>' + esc(s.label) + "</span>" +
+      (!isHistory && status === "resuelto" ? ' <span class="badge b-wait-close"><i></i>A la espera de cierre</span>' : "");
+  }
 
   function notifyBlock(report) {
     var recs = Array.isArray(report.recipients) && report.recipients.length ? report.recipients : [];
@@ -2060,7 +2064,7 @@
     var events = visible.slice().sort(function (a, b) { return new Date(a.at) - new Date(b.at); });
     return '<ol class="timeline">' + events.map(function (ev) {
       return "<li><div class=\"timeline-head\"><strong>" + esc(timelineEventTitle(ev)) + "</strong>" +
-        (ev.toStatus && STATUSES[ev.toStatus] ? badgeStatus(ev.toStatus) : "") +
+        (ev.toStatus && STATUSES[ev.toStatus] ? badgeStatus(ev.toStatus, true) : "") +
         "<time>" + esc(fmtDT(ev.at)) + "</time></div>" +
         (ev.note ? "<p>" + esc(ev.note) + "</p>" : "") +
         "<small>" + esc(ev.author || "Sistema") + " · " + esc(rel(ev.at)) + "</small></li>";

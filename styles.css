@@ -419,6 +419,16 @@ a.kpi-card:hover { border-color: var(--ink-600); box-shadow: var(--shadow-sm); }
 .b-abierto { background: var(--red-50); color: #b91c1c; border-color: var(--red-200); }
 .b-proceso { background: var(--amber-50); color: var(--amber-700); border-color: var(--amber-200); }
 .b-resuelto { background: var(--sky-50); color: var(--sky-700); border-color: var(--sky-200); }
+.b-wait-close {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #f59e0b;
+  animation: pulse-wait 1.8s ease-in-out infinite;
+}
+@keyframes pulse-wait {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45); }
+  50% { opacity: 0.78; box-shadow: 0 0 0 5px rgba(245, 158, 11, 0); }
+}
 .b-cerrado { background: var(--emerald-50); color: var(--emerald-700); border-color: var(--emerald-200); }
 .b-baja { background: var(--concrete-100); color: var(--slate-600); border-color: var(--concrete-300); }
 .b-media { background: var(--sky-50); color: var(--sky-700); border-color: var(--sky-200); }
