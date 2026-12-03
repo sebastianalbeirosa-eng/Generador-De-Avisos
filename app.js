@@ -120,11 +120,11 @@
 
   var ACTION_LABEL = {
     creado: "Aviso creado",
-    aviso: "Derivado por WhatsApp",
-    asignacion: "Asignación de responsable",
-    comentario: "Comentario de seguimiento",
-    estado: "Cambio de estado",
-    evidencia: "Evidencia adjunta",
+    aviso: "Aviso enviado al área",
+    asignacion: "Aviso recibido por el área",
+    comentario: "Seguimiento del área",
+    estado: "Actualización de estado",
+    evidencia: "Evidencia adjuntada",
     importado: "Importado desde link",
     compartido: "Link para el panel copiado"
   };
@@ -2039,11 +2039,25 @@
       }).join("") + "</div>";
   }
 
+  function timelineEventTitle(ev) {
+    if (ev.action === "estado") {
+      if (ev.toStatus === "en_proceso") return "Trabajando en el aviso / En ejecución";
+      if (ev.toStatus === "cerrado" || ev.toStatus === "resuelto") return "Aviso cerrado";
+      if (ev.toStatus === "abierto") return "Aviso reabierto";
+    }
+    return ACTION_LABEL[ev.action] || ev.action;
+  }
+
   function timelineBlock(report) {
     if (!report.events.length) return '<p class="muted-sm">Sin movimientos registrados.</p>';
-    var events = report.events.slice().sort(function (a, b) { return new Date(a.at) - new Date(b.at); });
+    // Mostrar una trazabilidad limpia: creación, evidencia y gestiones reales del área (sin ruido de WhatsApp/importación)
+    var visible = report.events.filter(function (ev) {
+      return ev.action !== "aviso" && ev.action !== "importado" && ev.action !== "compartido";
+    });
+    if (!visible.length) visible = report.events.slice();
+    var events = visible.slice().sort(function (a, b) { return new Date(a.at) - new Date(b.at); });
     return '<ol class="timeline">' + events.map(function (ev) {
-      return "<li><div class=\"timeline-head\"><strong>" + esc(ACTION_LABEL[ev.action] || ev.action) + "</strong>" +
+      return "<li><div class=\"timeline-head\"><strong>" + esc(timelineEventTitle(ev)) + "</strong>" +
         (ev.toStatus && STATUSES[ev.toStatus] ? badgeStatus(ev.toStatus) : "") +
         "<time>" + esc(fmtDT(ev.at)) + "</time></div>" +
         (ev.note ? "<p>" + esc(ev.note) + "</p>" : "") +
@@ -2123,16 +2137,19 @@
       '<div class="sla-box ' + due.tone + '">' + esc(due.text) + "<span>Plazo: " + esc(fmtDT(report.dueAt)) + "</span></div></div>" +
       '<div class="detail-grid"><div class="detail-stack">' +
       '<section class="card card-pad"><h2 class="h4">Descripción del evento</h2>' +
-      '<p class="muted" style="white-space:pre-line">' + esc(report.description) + "</p>" +
+      '<div class="event-desc-box">' + esc(report.description) + "</div>" +
       (report.resolution ? '<div class="note note-ok mt-3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.3 2.5 2.5 4.5-5"/></svg><span><strong>Resolución:</strong> ' + esc(report.resolution) + (report.resolvedAt ? "<br />Cerrado el " + esc(fmtDT(report.resolvedAt)) : "") + "</span></div>" : "") +
       '<p class="label" style="margin-top:14px">Evidencia fotográfica</p>' + reportPhotosBlock(report) + "</section>" +
       '<section class="card card-pad"><h2 class="h4">Trazabilidad del aviso</h2>' +
-      '<p class="muted-sm">Todo lo que pasó con este evento, con fecha, autor y respaldo.</p>' + timelineBlock(report) + "</section>" +
+      '<p class="muted-sm">Seguimiento del aviso desde su carga hasta el cierre por el área responsable.</p>' + timelineBlock(report) + "</section>" +
       "</div><aside class=\"detail-stack\">" +
       '<section class="card card-pad"><h2 class="h4">Estado del circuito</h2>' + progressBlock(report) + "</section>" +
       '<section class="card card-pad"><h2 class="h4">Datos del aviso</h2>' + dataList(report) + "</section>" +
-      '<section class="card card-pad"><h2 class="h4">Aviso al área</h2><div style="margin-top:8px">' + notifyBlock(report) + "</div>" +
-      '<div class="mt-2">' + (s
+      '<section class="card card-pad"><h2 class="h4">Gestión del área</h2>' +
+      (Array.isArray(report.recipients) && report.recipients.length
+        ? '<p class="muted-sm mt-2">Enviado a: <strong>' + report.recipients.map(function (r) { return esc(r.name); }).join(", ") + "</strong></p>"
+        : '<p class="muted-sm mt-2">Área responsable: <strong>' + esc(TYPES[report.type].label) + "</strong></p>") +
+      '<div class="mt-3">' + (s
         ? (canManage(report.type)
           ? '<a class="btn btn-dark btn-block" href="#/panel/' + encodeURIComponent(report.code) + '">Gestionar este aviso</a>'
           : '<div class="locked-note">Tu rol (' + esc(ROLES[s.role].label) + ") no puede gestionar avisos de " + esc(TYPES[report.type].label) + ". Podés verlos y sumar comentarios desde la gestión.</div>")
@@ -2485,7 +2502,7 @@
       '<div class="detail-grid"><div class="detail-stack">' +
       '<section class="card card-pad"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 class="h4">Evento reportado</h2>' +
       '<span class="badge b-neutral">Prioridad ' + esc(SEVERITIES[report.severity].label) + " · SLA " + SEVERITIES[report.severity].sla + " h</span></div>" +
-      '<p class="muted" style="white-space:pre-line;margin-top:8px">' + esc(report.description) + "</p>" +
+      '<div class="event-desc-box">' + esc(report.description) + "</div>" +
       (report.resolution ? '<div class="note note-ok mt-3"><span><strong>Resolución / cierre:</strong> ' + esc(report.resolution) + "</span></div>" : "") +
       '<p class="label" style="margin-top:14px">Evidencia (' + report.photos.length + ")</p>" + reportPhotosBlock(report) + "</section>" +
       '<section class="card card-pad"><h2 class="h4">Bitácora / trazabilidad</h2>' + timelineBlock(report) + "</section>" +
