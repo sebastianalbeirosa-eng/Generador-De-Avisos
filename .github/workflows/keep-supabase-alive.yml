@@ -1,0 +1,22 @@
+name: Keep Supabase Alive
+
+on:
+  schedule:
+    # Ejecuta cada 48 horas a las 12:00 UTC (09:00 Argentina) para evitar pausa por inactividad (7 días)
+    - cron: '0 12 */2 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST API
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "apikey: sb_publishable_w-rX1DNw-OyA10Mco7A0rA_-XSX9Pl2" \
+            -H "Authorization: Bearer sb_publishable_w-rX1DNw-OyA10Mco7A0rA_-XSX9Pl2" \
+            "https://duqdlzvyaioypximdgmu.supabase.co/rest/v1/custom_areas?select=id&limit=1")
+          echo "Supabase HTTP status: $STATUS"
+          if [ "$STATUS" -ne 200 ]; then
+            exit 1
+          fi
