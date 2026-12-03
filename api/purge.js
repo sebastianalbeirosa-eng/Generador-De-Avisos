@@ -122,11 +122,42 @@ async function sendPendingAlertEmail(openReports, baseUrl, supabaseUrl, supabase
   return { sent: false, count: 0, reason: "Sin proveedor de correo configurado." };
 }
 
-async function processPurge({ token, days, cronSecret, originHeader }) {
+async function processPurge({ action, code, token, days, cronSecret, originHeader }) {
   const supabaseUrl = process.env.SUPABASE_URL || DEFAULT_SUPABASE_URL;
   const anonKey = process.env.SUPABASE_ANON_KEY || DEFAULT_SUPABASE_KEY;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
   const safeDays = Math.max(365, Number(days) || 365);
+
+  // Modo 0: Eliminación TOTAL de un único aviso por el Administrador (DB + fotos en Storage)
+  if (action === "delete-single") {
+    if (!token || !code) {
+      return { status: 400, payload: { ok: false, error: "Token y código de aviso requeridos." } };
+    }
+    const rpcRes = await fetch(`${supabaseUrl}/rest/v1/rpc/rpc_delete_report`, {
+      method: "POST",
+      headers: {
+        apikey: anonKey,
+        Authorization: `Bearer ${anonKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ p_token: String(token), p_code: String(code) })
+    });
+    const rpcData = await rpcRes.json().catch(() => null);
+    if (!rpcRes.ok || !rpcData || !rpcData.ok) {
+      return { status: 403, payload: { ok: false, error: (rpcData && rpcData.error) || "No autorizado para eliminar." } };
+    }
+    const storagePaths = Array.isArray(rpcData.storage_paths) ? rpcData.storage_paths : [];
+    const storageResult = await deleteStorageObjects(supabaseUrl, serviceKey, storagePaths);
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        mode: "delete-single",
+        deletedPhotos: storageResult.deletedFiles,
+        storageSkipped: storageResult.skipped
+      }
+    };
+  }
 
   // Modo 1: Cron mensual autorizado con CLEANUP_CRON_SECRET
   const expectedCron = process.env.CLEANUP_CRON_SECRET || "";
@@ -237,6 +268,8 @@ async function handler(req, res) {
   body = body || {};
   const originHeader = req.headers.origin || (req.headers.host ? `https://${req.headers.host}` : "");
   const result = await processPurge({
+    action: body.action || "",
+    code: body.code || "",
     token: body.token || "",
     days: body.days || 365,
     cronSecret: req.headers["x-cron-secret"] || "",

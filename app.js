@@ -613,16 +613,33 @@
     }).catch(function () { return { ok: false, error: "Error de conexión con Supabase." }; });
   }
 
+  var EYE_BTN_SVG = '<svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.1A10.7 10.7 0 0 1 12 5c6.2 0 10 7 10 7a17.7 17.7 0 0 1-3.4 4.3"/><path d="M6.6 6.6A17.7 17.7 0 0 0 2 12s3.8 7 10 7a10.4 10.4 0 0 0 4.4-1"/></svg>';
+
+  function pwdToggleBtn(inputId) {
+    return '<button class="pwd-toggle" type="button" data-toggle-pwd="' + esc(inputId) + '" aria-label="Mostrar u ocultar">' + EYE_BTN_SVG + "</button>";
+  }
+
   function sbDeleteReport(code) {
     var s = session();
     if (!sb || !s || !s.token) return Promise.resolve({ ok: false, error: "Sesión requerida." });
-    return sb.rpc("rpc_delete_report", {
-      p_token: s.token,
-      p_code: code
-    }).then(function (res) {
-      if (res.error) return { ok: false, error: res.error.message || "Error de servidor." };
-      return res.data || { ok: false, error: "No autorizado." };
-    }).catch(function () { return { ok: false, error: "Error de conexión con Supabase." }; });
+    return fetch("/api/purge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "delete-single", token: s.token, code: code })
+    }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).catch(function () {
+      return sb.rpc("rpc_delete_report", {
+        p_token: s.token,
+        p_code: code
+      }).then(function (res) {
+        if (res.error) return { ok: false, error: res.error.message || "Error de servidor." };
+        return res.data || { ok: false, error: "No autorizado." };
+      }, function () {
+        return { ok: false, error: "Error de conexión con Supabase." };
+      });
+    });
   }
 
   var sbSyncing = false;
@@ -2155,7 +2172,7 @@
           '<h3 class="h4">Validación del operario · Cierre definitivo</h3>' +
           '<p class="muted-sm mt-1">El área indicó que el problema fue solucionado. Si sos <strong>' + esc(report.employeeName) + '</strong>, ingresá tu legajo para confirmar el cierre o reabrir el aviso si el problema continúa.</p>' +
           '<div class="field mt-2"><label for="op-close-legajo">Tu número de Legajo <b>*</b></label>' +
-          '<input id="op-close-legajo" type="password" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="Ingresá tu legajo para validar" /></div>' +
+          '<div class="pwd-wrap"><input id="op-close-legajo" type="password" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="Ingresá tu legajo para validar" />' + pwdToggleBtn("op-close-legajo") + '</div></div>' +
           '<div class="field mt-2"><label for="op-close-note">Observación <span class="opt">(opcional al confirmar · obligatoria si rechazás)</span></label>' +
           '<textarea id="op-close-note" rows="2" maxlength="1000" placeholder="Ej.: Verificado en línea, quedó funcionando bien / Sigue perdiendo aceite..."></textarea></div>' +
           '<div class="row-actions mt-3">' +
@@ -2263,12 +2280,12 @@
       title: (forced ? "Cambio obligatorio de clave · " : "Cambiar contraseña · ") + roleLabel,
       body: '<p>' + (forced ? 'Estás usando una contraseña temporal. Por seguridad, definí tu nueva contraseña personal.' : 'Definí una nueva contraseña para <strong>' + esc(roleLabel) + '</strong>.') + '</p>' +
         '<div class="field mt-3"><label for="modal-curr-pin">Contraseña actual</label>' +
-        '<input id="modal-curr-pin" type="password" maxlength="64" autocomplete="current-password" placeholder="Tu contraseña actual" /></div>' +
+        '<div class="pwd-wrap"><input id="modal-curr-pin" type="password" maxlength="64" autocomplete="current-password" placeholder="Tu contraseña actual" />' + pwdToggleBtn("modal-curr-pin") + '</div></div>' +
         '<div class="field mt-2"><label for="modal-new-pin">Nueva contraseña</label>' +
-        '<input id="modal-new-pin" type="password" maxlength="64" autocomplete="new-password" placeholder="Ej.: Planta2026" />' +
+        '<div class="pwd-wrap"><input id="modal-new-pin" type="password" maxlength="64" autocomplete="new-password" placeholder="Ej.: Planta2026" />' + pwdToggleBtn("modal-new-pin") + '</div>' +
         '<small class="help">Debe tener más de 6 caracteres, al menos 1 mayúscula y 1 número.</small></div>' +
         '<div class="field mt-2"><label for="modal-new-pin-2">Repetir nueva contraseña</label>' +
-        '<input id="modal-new-pin-2" type="password" maxlength="64" autocomplete="new-password" placeholder="Repetí la nueva contraseña" />' +
+        '<div class="pwd-wrap"><input id="modal-new-pin-2" type="password" maxlength="64" autocomplete="new-password" placeholder="Repetí la nueva contraseña" />' + pwdToggleBtn("modal-new-pin-2") + '</div>' +
         '<small class="error" id="modal-pin-error"></small></div>',
       confirmText: "Guardar contraseña",
       onConfirm: function () {
@@ -2764,8 +2781,8 @@
     if (!report) return;
     openModal({
       title: "Eliminar aviso " + report.code,
-      body: "<p>Se va a eliminar el aviso <strong>" + esc(report.code) + "</strong> de Supabase. Esta acción no se puede deshacer.</p>",
-      confirmText: "Eliminar aviso",
+      body: "<p>Se va a eliminar <strong>por completo</strong> el aviso <strong>" + esc(report.code) + "</strong> (registro, bitácora y fotos en Supabase Storage). Esta acción no se puede deshacer.</p>",
+      confirmText: "Eliminar todo",
       danger: true,
       onConfirm: function () {
         sbDeleteReport(report.code).then(function (res) {
@@ -2776,7 +2793,7 @@
           report.photos.forEach(function (p) { if (p.id) idbDel(p.id); });
           state.reports = state.reports.filter(function (r) { return r.code !== report.code; });
           saveState();
-          toast("Aviso eliminado.", "ok");
+          toast("Aviso y fotos eliminados por completo.", "ok");
           location.hash = "#/panel";
         });
       }
@@ -3448,6 +3465,18 @@
       syncWizard();
       location.hash = "#/reportar";
       toast("Tipo seleccionado: " + TYPES[form.type].label + ". Completá tus datos.", "ok");
+      return;
+    }
+
+    var togglePwd = target.closest("[data-toggle-pwd]");
+    if (togglePwd) {
+      var targetInp = document.getElementById(togglePwd.getAttribute("data-toggle-pwd") || "");
+      if (targetInp) {
+        var showing = targetInp.type === "text";
+        targetInp.type = showing ? "password" : "text";
+        togglePwd.classList.toggle("is-shown", !showing);
+        targetInp.focus();
+      }
       return;
     }
 

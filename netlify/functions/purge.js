@@ -30,6 +30,8 @@ exports.handler = async function (event) {
   const cronSecret = headers["x-cron-secret"] || headers["X-Cron-Secret"] || "";
 
   const result = await processPurge({
+    action: body.action || "",
+    code: body.code || "",
     token: body.token || "",
     days: body.days || 365,
     cronSecret,

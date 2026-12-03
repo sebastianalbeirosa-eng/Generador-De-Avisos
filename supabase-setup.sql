@@ -1007,7 +1007,7 @@ begin
 end;
 $$;
 
--- Eliminar aviso completo (SOLO Administrador)
+-- Eliminar aviso completo (SOLO Administrador) + devuelve rutas de fotos para borrado físico en Storage
 create or replace function public.rpc_delete_report(p_token text, p_code text)
 returns jsonb
 language plpgsql
@@ -1016,18 +1016,29 @@ set search_path = public, extensions
 as $$
 declare
   v_user public.app_users%rowtype;
+  v_rep_id bigint;
+  v_paths jsonb := '[]'::jsonb;
 begin
   v_user := public._session_user(p_token);
   if v_user.id is null or v_user.role <> 'admin' then
     return jsonb_build_object('ok', false, 'error', 'Solo el Administrador puede eliminar avisos.');
   end if;
 
-  delete from public.reports where code = upper(btrim(coalesce(p_code, '')));
-  if not found then
+  select id into v_rep_id from public.reports where code = upper(btrim(coalesce(p_code, '')));
+  if v_rep_id is null then
     return jsonb_build_object('ok', false, 'error', 'Aviso no encontrado.');
   end if;
 
-  return jsonb_build_object('ok', true);
+  select coalesce(jsonb_agg(storage_path), '[]'::jsonb)
+  into v_paths
+  from public.report_photos
+  where report_id = v_rep_id
+    and storage_path is not null
+    and btrim(storage_path) <> '';
+
+  delete from public.reports where id = v_rep_id;
+
+  return jsonb_build_object('ok', true, 'storage_paths', v_paths);
 end;
 $$;
 
