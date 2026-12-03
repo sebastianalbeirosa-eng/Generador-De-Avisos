@@ -8,12 +8,15 @@
  * 3. Pegá todo este código y guardá.
  * 4. (Opcional pero recomendado) En Configuración del proyecto -> Propiedades
  *    del script agregá:  WEBHOOK_SECRET  =  tu_clave_secreta
- *    (la misma que pongas en GOOGLE_SHEETS_SECRET dentro de Vercel).
+ *    (la misma que pongas en GOOGLE_SHEETS_SECRET dentro de Netlify).
  * 5. Botón "Implementar" -> "Nueva implementación" -> Tipo: "Aplicación web".
- *    - Ejecutar como: "Yo"
+ *    - Ejecutar como: "Yo" (la cuenta de Gmail que enviará los correos)
  *    - Quién tiene acceso: "Cualquier persona"
- * 6. Copiá la URL terminada en /exec y pegala en Vercel como:
+ *    - Al autorizar, aceptá permisos de Google Sheets y envío de correo (MailApp).
+ * 6. Copiá la URL terminada en /exec y pegala en Netlify como:
  *    GOOGLE_SHEETS_WEBHOOK_URL
+ *    (Si querés enviar emails directamente desde tu cuenta de Gmail sin usar Resend,
+ *    no hace falta cargar RESEND_API_KEY, o podés poner EMAIL_VIA_GMAIL=true).
  * ============================================================================
  */
 
@@ -155,8 +158,37 @@ function doPost(e) {
       lock.releaseLock();
     }
 
-    return ContentService.createTextOutput(JSON.stringify({ ok: true }))
-      .setMimeType(ContentService.MimeType.JSON);
+    let emailSent = false;
+    let emailCount = 0;
+    let emailError = "";
+
+    const emailCfg = payload.email;
+    if (emailCfg && Array.isArray(emailCfg.to) && emailCfg.to.length && emailCfg.subject) {
+      try {
+        const recipients = emailCfg.to.filter(function (addr) {
+          return typeof addr === "string" && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr.trim());
+        });
+        if (recipients.length) {
+          MailApp.sendEmail({
+            to: recipients.join(","),
+            subject: String(emailCfg.subject),
+            htmlBody: String(emailCfg.html || ""),
+            name: "AVISO EN LÍNEA · Planta San Juan"
+          });
+          emailSent = true;
+          emailCount = recipients.length;
+        }
+      } catch (mailErr) {
+        emailError = String(mailErr && mailErr.message ? mailErr.message : mailErr);
+      }
+    }
+
+    return ContentService.createTextOutput(JSON.stringify({
+      ok: true,
+      emailSent: emailSent,
+      emailCount: emailCount,
+      emailError: emailError
+    })).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
       .setMimeType(ContentService.MimeType.JSON);

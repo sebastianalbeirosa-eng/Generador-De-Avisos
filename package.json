@@ -1,0 +1,7 @@
+{
+  "name": "aviso-en-linea",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Sistema de avisos de Mantenimiento, 5S y Seguridad - Cerámica San Lorenzo",
+  "type": "commonjs"
+}

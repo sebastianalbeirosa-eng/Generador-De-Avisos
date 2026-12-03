@@ -145,7 +145,7 @@
     var s = String(url || "").trim();
     if (!s) return FALLBACK_PHOTO;
     if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
-    if (/^https:\/\/yixkwiczpsamrejtqodk\.supabase\.co\/storage\/v1\/object\/public\/avisos-fotos\/[A-Za-z0-9_./-]+$/i.test(s)) return s;
+    if (/^https:\/\/duqdlzvyaioypximdgmu\.supabase\.co\/storage\/v1\/object\/public\/avisos-fotos\/[A-Za-z0-9_./-]+$/i.test(s)) return s;
     if (/^https:\/\/api\.qrserver\.com\/v1\/create-qr-code\/\?/i.test(s)) return s;
     return FALLBACK_PHOTO;
   }
@@ -382,8 +382,8 @@
 
   /* -------------------------- Supabase (nube) ----------------------- */
 
-  var SUPABASE_URL = "https://yixkwiczpsamrejtqodk.supabase.co";
-  var SUPABASE_KEY = "sb_publishable_FiUMwaQ9mJdUafVYoBw2nQ_gUzwJY5C";
+  var SUPABASE_URL = "https://duqdlzvyaioypximdgmu.supabase.co";
+  var SUPABASE_KEY = "sb_publishable_w-rX1DNw-OyA10Mco7A0rA_-XSX9Pl2";
   var SUPABASE_BUCKET = "avisos-fotos";
   var sb = (window.supabase && typeof window.supabase.createClient === "function")
     ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
