@@ -514,8 +514,11 @@
       }).catch(function () { return null; });
   }
 
-  function sbSyncNewReport(report, photoEntries) {
-    if (!sb || !report) return Promise.resolve(false);
+  function sbSyncNewReport(report, photoEntries, onCreated) {
+    if (!sb || !report) {
+      if (typeof onCreated === "function") onCreated(false);
+      return Promise.resolve(false);
+    }
     return sb.rpc("rpc_create_report", {
       p_employee_name: report.employeeName,
       p_employee_id: report.employeeId || "",
@@ -532,6 +535,7 @@
       if (res.error || !res.data || !res.data.ok) {
         console.warn("[Supabase] rpc_create_report error", res.error || res.data);
         toast((res.data && res.data.error) || "No se pudo guardar el aviso en Supabase.", "error");
+        if (typeof onCreated === "function") onCreated(false);
         return false;
       }
       var oldCode = report.code;
@@ -545,14 +549,40 @@
         if ($("#success-tracking")) $("#success-tracking").setAttribute("href", "#/aviso/" + encodeURIComponent(report.code));
       }
       saveState(true);
+      if (typeof onCreated === "function") onCreated(true);
       var phJobs = (photoEntries || []).map(function (pe) {
         return sbUploadPhoto(report._sbId, report.code, pe.id, "reporte", pe.dataUrl);
       });
       return Promise.all(phJobs).then(function () { return true; });
     }).catch(function (err) {
       console.warn("[Supabase] sync new report exception", err);
+      if (typeof onCreated === "function") onCreated(false);
       return false;
     });
+  }
+
+  function sbFetchSingleReport(code) {
+    var cleanCode = String(code || "").trim().toUpperCase();
+    if (!sb || !cleanCode) return Promise.resolve(null);
+    return sb.from("reports").select("*").eq("code", cleanCode).limit(1).then(function (res) {
+      if (res.error || !Array.isArray(res.data) || !res.data.length) return null;
+      var row = res.data[0];
+      return Promise.all([
+        sb.from("report_events").select("*").eq("report_id", row.id).order("created_at", { ascending: true }),
+        sb.from("report_photos").select("*").eq("report_id", row.id).order("created_at", { ascending: true })
+      ]).then(function (sub) {
+        var evMap = {};
+        evMap[row.id] = (!sub[0].error && Array.isArray(sub[0].data)) ? sub[0].data : [];
+        var phMap = {};
+        phMap[row.id] = (!sub[1].error && Array.isArray(sub[1].data)) ? sub[1].data : [];
+        var localRep = sbReportRowToLocal(row, evMap, phMap);
+        var idx = state.reports.findIndex(function (r) { return String(r.code || "").toUpperCase() === cleanCode; });
+        if (idx === -1) state.reports.unshift(localRep);
+        else state.reports[idx] = localRep;
+        saveState(true);
+        return localRep;
+      });
+    }).catch(function () { return null; });
   }
 
   function sbMarkWhatsapp(code, recipientName) {
@@ -1791,9 +1821,11 @@
     }
 
     var submitBtn = $("#btn-submit");
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Registrando en servidor…"; }
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Registrando…"; }
 
-    sbSyncNewReport(report, photoEntries).then(function (okCloud) {
+    // Apenas Supabase crea el registro (~200ms) con su código real, abrimos WhatsApp y mostramos éxito
+    // sin esperar a que terminen de subirse las fotos ni el correo en segundo plano.
+    sbSyncNewReport(report, photoEntries, function (okCreated) {
       if (chosenRecipients.length) {
         chosenRecipients.forEach(function (rec, idx) {
           var phone = String(rec.phone || "").replace(/[^\d]/g, "");
@@ -1804,14 +1836,14 @@
             rec.sentAt = iso(new Date());
             report.whatsappSentAt = report.whatsappSentAt || rec.sentAt;
             addEvent(report, "aviso", "Notificación WhatsApp", "Alerta enviada a " + rec.name + ".", null);
-            if (okCloud) sbMarkWhatsapp(report.code, rec.name);
+            if (okCreated) sbMarkWhatsapp(report.code, rec.name);
           }
         });
       }
-
       saveState();
       showSuccess(report);
-
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Registrar aviso"; }
+    }).then(function (okCloud) {
       if (okCloud) {
         fetch("/api/notify", {
           method: "POST",
@@ -1841,7 +1873,6 @@
       }));
     }).then(function () {
       saveState();
-      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Registrar aviso"; }
     });
   }
 
@@ -2055,16 +2086,23 @@
     var cleanCode = String(code || "").trim().toUpperCase();
     var report = getReport(cleanCode);
     if (!report) {
-      if (sb && (sbSyncing || !sbSyncedOnce)) {
-        root.innerHTML = '<div class="card card-pad"><h1 class="h2">Buscando aviso…</h1>' +
-          '<p class="muted">Consultando <strong>' + esc(cleanCode) + '</strong> en el servidor.</p></div>';
-        return;
-      }
       if (sb && cleanCode && trackingRetryCode !== cleanCode) {
         trackingRetryCode = cleanCode;
-        root.innerHTML = '<div class="card card-pad"><h1 class="h2">Buscando aviso…</h1>' +
-          '<p class="muted">Sincronizando <strong>' + esc(cleanCode) + '</strong> desde Supabase…</p></div>';
-        syncFromSupabase();
+        root.innerHTML = '<div class="card card-pad"><h1 class="h2">Cargando aviso…</h1>' +
+          '<p class="muted">Consultando <strong>' + esc(cleanCode) + '</strong>…</p></div>';
+        sbFetchSingleReport(cleanCode).then(function (found) {
+          if (found) {
+            renderTracking(cleanCode);
+          } else {
+            var r = $("#aviso-root");
+            if (r && parseHash().view === "aviso") {
+              r.innerHTML = '<div class="card card-pad"><h1 class="h2">No encontramos el aviso</h1>' +
+                '<p class="muted">Revisá el número (formato PR-2026-0000). Si lo cargó otro celular, pedile el link de seguimiento.</p>' +
+                '<div class="row-actions mt-3"><a class="btn btn-primary" href="#/trazabilidad">Volver a Trazabilidad</a>' +
+                '<a class="btn btn-light" href="#/reportar">Cargar un aviso</a></div></div>';
+            }
+          }
+        });
         return;
       }
       root.innerHTML = '<div class="card card-pad"><h1 class="h2">No encontramos el aviso</h1>' +
