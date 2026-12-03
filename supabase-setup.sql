@@ -936,8 +936,12 @@ begin
     return jsonb_build_object('ok', false, 'error', 'Estado inválido.');
   end if;
 
+  if p_status = 'cerrado' and v_user.role <> 'admin' then
+    return jsonb_build_object('ok', false, 'error', 'Solo el operario que generó el aviso (con su legajo) o el Administrador pueden dar el cierre definitivo. Marcalo como Resuelto para que el operario lo valide.');
+  end if;
+
   if v_is_closing and char_length(v_note) < 5 and char_length(btrim(coalesce(v_rep.resolution, ''))) < 5 then
-    return jsonb_build_object('ok', false, 'error', 'Describí la acción realizada (mínimo 5 caracteres) para cerrar el aviso.');
+    return jsonb_build_object('ok', false, 'error', 'Describí la acción realizada (mínimo 5 caracteres) para resolver o cerrar el aviso.');
   end if;
 
   v_status_changed := p_status <> v_rep.status;
@@ -1251,6 +1255,78 @@ begin
 end;
 $$;
 
+-- Confirmación de cierre definitivo o rechazo por parte del operario que generó el aviso (validando legajo)
+create or replace function public.rpc_operator_confirm_close(
+  p_code text,
+  p_employee_id text,
+  p_approve boolean,
+  p_note text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_rep public.reports%rowtype;
+  v_now timestamptz := now();
+  v_legajo text := lower(btrim(coalesce(p_employee_id, '')));
+  v_note text := left(btrim(coalesce(p_note, '')), 1000);
+  v_author text;
+  v_new_status text;
+  v_ev_note text;
+begin
+  select * into v_rep from public.reports where code = upper(btrim(coalesce(p_code, '')));
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Aviso no encontrado.');
+  end if;
+
+  if v_rep.status <> 'resuelto' then
+    return jsonb_build_object('ok', false, 'error', 'Este aviso debe estar en estado Resuelto para validar su cierre.');
+  end if;
+
+  if v_legajo = '' or v_legajo <> lower(btrim(coalesce(v_rep.employee_id, ''))) then
+    return jsonb_build_object('ok', false, 'error', 'El legajo no coincide con el operario que generó este aviso.');
+  end if;
+
+  if not coalesce(p_approve, false) and char_length(v_note) < 5 then
+    return jsonb_build_object('ok', false, 'error', 'Indicá brevemente por qué no quedó resuelto (mínimo 5 caracteres).');
+  end if;
+
+  v_author := left(v_rep.employee_name || ' (Legajo ' || v_rep.employee_id || ')', 90);
+
+  if coalesce(p_approve, false) then
+    v_new_status := 'cerrado';
+    v_ev_note := case
+      when v_note <> '' then 'Conformidad del operario: ' || v_note
+      else 'El operario verificó la solución y confirmó el cierre definitivo.'
+    end;
+    update public.reports
+    set status = 'cerrado',
+        resolved_at = coalesce(resolved_at, v_now),
+        updated_at = v_now
+    where id = v_rep.id;
+  else
+    v_new_status := 'en_proceso';
+    v_ev_note := 'Solución rechazada por el operario: ' || v_note;
+    update public.reports
+    set status = 'en_proceso',
+        resolved_at = null,
+        updated_at = v_now
+    where id = v_rep.id;
+  end if;
+
+  insert into public.report_events (report_id, action, author, note, to_status, created_at)
+  values (v_rep.id, 'estado', v_author, v_ev_note, v_new_status, v_now);
+
+  return jsonb_build_object(
+    'ok', true,
+    'status', v_new_status,
+    'resolved_at', case when v_new_status = 'cerrado' then coalesce(v_rep.resolved_at, v_now) else null end
+  );
+end;
+$$;
+
 -- --------------------------------------------------------------------------
 -- 9. ROW LEVEL SECURITY (RLS) ESTRICTO Y PERMISOS MÍNIMOS
 -- --------------------------------------------------------------------------
@@ -1332,6 +1408,7 @@ grant execute on function public.rpc_admin_upsert_custom_area(text, text, text) 
 grant execute on function public.rpc_admin_delete_custom_area(text, text) to anon, authenticated;
 grant execute on function public.rpc_admin_purge_preview(text, int) to anon, authenticated;
 grant execute on function public.rpc_admin_purge_old_reports(text, int) to anon, authenticated;
+grant execute on function public.rpc_operator_confirm_close(text, text, boolean, text) to anon, authenticated;
 
 -- --------------------------------------------------------------------------
 -- 10. STORAGE BUCKET PARA FOTOS (avisos-fotos) BLINDADO

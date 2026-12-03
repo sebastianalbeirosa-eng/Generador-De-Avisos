@@ -2042,7 +2042,8 @@
   function timelineEventTitle(ev) {
     if (ev.action === "estado") {
       if (ev.toStatus === "en_proceso") return "Trabajando en el aviso / En ejecución";
-      if (ev.toStatus === "cerrado" || ev.toStatus === "resuelto") return "Aviso cerrado";
+      if (ev.toStatus === "resuelto") return "Solución informada por el área (pendiente de cierre)";
+      if (ev.toStatus === "cerrado") return "Aviso cerrado (conformidad confirmada)";
       if (ev.toStatus === "abierto") return "Aviso reabierto";
     }
     return ACTION_LABEL[ev.action] || ev.action;
@@ -2138,7 +2139,20 @@
       '<div class="detail-grid"><div class="detail-stack">' +
       '<section class="card card-pad"><h2 class="h4">Descripción del evento</h2>' +
       '<div class="event-desc-box">' + esc(report.description) + "</div>" +
-      (report.resolution ? '<div class="note note-ok mt-3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.3 2.5 2.5 4.5-5"/></svg><span><strong>Resolución:</strong> ' + esc(report.resolution) + (report.resolvedAt ? "<br />Cerrado el " + esc(fmtDT(report.resolvedAt)) : "") + "</span></div>" : "") +
+      (report.resolution ? '<div class="note note-ok mt-3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.3 2.5 2.5 4.5-5"/></svg><span><strong>' + (report.status === "resuelto" ? "Solución informada por el área:" : "Resolución / Cierre:") + "</strong> " + esc(report.resolution) + (report.resolvedAt ? "<br />Fecha: " + esc(fmtDT(report.resolvedAt)) : "") + "</span></div>" : "") +
+      (report.status === "resuelto"
+        ? '<div class="card card-pad mt-3" style="background:var(--concrete-50);border:1.5px solid var(--safety-400)">' +
+          '<h3 class="h4">Validación del operario · Cierre definitivo</h3>' +
+          '<p class="muted-sm mt-1">El área indicó que el problema fue solucionado. Si sos <strong>' + esc(report.employeeName) + '</strong>, ingresá tu legajo para confirmar el cierre o reabrir el aviso si el problema continúa.</p>' +
+          '<div class="field mt-2"><label for="op-close-legajo">Tu número de Legajo <b>*</b></label>' +
+          '<input id="op-close-legajo" type="text" maxlength="20" placeholder="Ingresá tu legajo para validar" /></div>' +
+          '<div class="field mt-2"><label for="op-close-note">Observación <span class="opt">(opcional al confirmar · obligatoria si rechazás)</span></label>' +
+          '<textarea id="op-close-note" rows="2" maxlength="1000" placeholder="Ej.: Verificado en línea, quedó funcionando bien / Sigue perdiendo aceite..."></textarea></div>' +
+          '<div class="row-actions mt-3">' +
+          '<button class="btn btn-primary" type="button" data-action="op-approve-close" data-code="' + esc(report.code) + '">✓ Confirmar solución y Cerrar aviso</button>' +
+          '<button class="btn btn-danger" type="button" data-action="op-reject-close" data-code="' + esc(report.code) + '">↩ No está resuelto (Reabrir)</button>' +
+          "</div></div>"
+        : "") +
       '<p class="label" style="margin-top:14px">Evidencia fotográfica</p>' + reportPhotosBlock(report) + "</section>" +
       '<section class="card card-pad"><h2 class="h4">Trazabilidad del aviso</h2>' +
       '<p class="muted-sm">Seguimiento del aviso desde su carga hasta el cierre por el área responsable.</p>' + timelineBlock(report) + "</section>" +
@@ -2467,12 +2481,16 @@
     var s = session();
     var allowed = canManage(report.type);
     var due = dueInfo(report);
-    var manageStatuses = ["abierto", "en_proceso", "cerrado"];
-    pickedStatus = report.status === "resuelto" ? "cerrado" : report.status;
+    var manageStatuses = isAdmin() ? ["abierto", "en_proceso", "resuelto", "cerrado"] : ["abierto", "en_proceso", "resuelto"];
+    pickedStatus = (report.status === "cerrado" && !isAdmin()) ? "resuelto" : report.status;
     closePhotoData = null;
 
     var managePanel = allowed
-      ? '<div class="manage-card"><h2>Gestionar aviso</h2><p>Actualizá el estado, asigná responsable y registrá seguimiento o cierre.</p>' +
+      ? '<div class="manage-card"><h2>Gestionar aviso</h2><p>' +
+        (isAdmin()
+          ? "Actualizá el estado, asigná responsable y registrá seguimiento, resolución o cierre."
+          : "Actualizá el estado a <strong>En proceso</strong> o <strong>Resuelto</strong>. El cierre definitivo lo confirma el operario con su legajo.") +
+        "</p>" +
         '<div class="status-picker" id="status-picker">' + manageStatuses.map(function (k) {
           return '<button type="button" data-action="pick-status" data-status="' + k + '" class="' + (pickedStatus === k ? "on" : "") + '">' + esc(STATUSES[k].label) + "</button>";
         }).join("") + "</div>" +
@@ -2553,6 +2571,61 @@
       });
     }
     syncStatusFields();
+  }
+
+  function operatorConfirmClose(code, approve) {
+    var report = getReport(code);
+    if (!report) return;
+    var legajo = (($("#op-close-legajo") || {}).value || "").trim();
+    var note = (($("#op-close-note") || {}).value || "").trim();
+    if (!legajo) {
+      toast("Ingresá tu número de legajo para validar.", "error");
+      if ($("#op-close-legajo")) $("#op-close-legajo").focus();
+      return;
+    }
+    if (!approve && note.length < 5) {
+      toast("Indicá brevemente por qué no quedó resuelto (mínimo 5 caracteres).", "error");
+      if ($("#op-close-note")) $("#op-close-note").focus();
+      return;
+    }
+    if (!sb) { toast("Se requiere conexión con Supabase para validar el cierre.", "error"); return; }
+
+    var btns = $$('[data-action="op-approve-close"], [data-action="op-reject-close"]');
+    btns.forEach(function (b) { b.disabled = true; });
+
+    sb.rpc("rpc_operator_confirm_close", {
+      p_code: report.code,
+      p_employee_id: legajo,
+      p_approve: !!approve,
+      p_note: note
+    }).then(function (res) {
+      btns.forEach(function (b) { b.disabled = false; });
+      if (res.error || !res.data || !res.data.ok) {
+        toast((res.data && res.data.error) || "No se pudo validar el cierre. Revisá tu legajo.", "error");
+        return;
+      }
+      var newStatus = res.data.status || (approve ? "cerrado" : "en_proceso");
+      var author = report.employeeName + " (Legajo " + report.employeeId + ")";
+      var evNote = approve
+        ? (note ? "Conformidad del operario: " + note : "El operario verificó la solución y confirmó el cierre definitivo.")
+        : ("Solución rechazada por el operario: " + note);
+      updateReport(report.code, {
+        status: newStatus,
+        resolvedAt: approve ? (res.data.resolved_at || report.resolvedAt || iso(new Date())) : null
+      }, {
+        action: "estado",
+        author: author,
+        toStatus: newStatus,
+        note: evNote
+      });
+      renderTracking(report.code);
+      toast(approve ? "Aviso cerrado con tu conformidad." : "Aviso reabierto y devuelto al área.", approve ? "ok" : "warn");
+      fetch("/api/notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: report.code, action: "updated" })
+      }).catch(function () {});
+    });
   }
 
   function saveStatus(code) {
@@ -3603,11 +3676,13 @@
       var status = actionEl.getAttribute("data-status");
       pickedStatus = status;
       var reqMark = $("#g-note-req");
-      if (reqMark) reqMark.hidden = (status !== "cerrado");
+      if (reqMark) reqMark.hidden = (status !== "cerrado" && status !== "resuelto");
       $$("#status-picker button").forEach(function (btn) { btn.classList.toggle("on", btn.getAttribute("data-status") === status); });
       return;
     }
     if (action === "save-status") { saveStatus(code); return; }
+    if (action === "op-approve-close") { operatorConfirmClose(code, true); return; }
+    if (action === "op-reject-close") { operatorConfirmClose(code, false); return; }
     if (action === "assign") { saveAssign(code); return; }
     if (action === "comment") { saveComment(code); return; }
     if (action === "delete-report") { deleteReport(code); return; }
