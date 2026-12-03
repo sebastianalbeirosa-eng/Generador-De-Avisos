@@ -120,8 +120,8 @@ code { font-family: var(--mono); }
 .brand { display: flex; align-items: center; gap: 12px; flex: none; }
 .tb-logo { display: none; width: auto; object-fit: contain; opacity: .96; flex: none; transition: opacity .15s ease; }
 .tb-logo:hover { opacity: 1; }
-.tb-logo-sl { height: 30px; }
-.tb-logo-lamosa { height: 42px; margin-left: 8px; }
+.tb-logo-sl { height: 38px; }
+.tb-logo-lamosa { height: 52px; margin-left: 8px; }
 @media (min-width: 1260px) {
   .tb-logo { display: block; }
   .app-shell:has([data-view="landing"]:not([hidden])) .tb-logo { display: none; }
@@ -301,8 +301,8 @@ code { font-family: var(--mono); }
   width: auto; object-fit: contain;
   filter: drop-shadow(0 3px 14px rgba(0, 0, 0, 0.62));
 }
-.hb-logo-sl { height: 62px; }
-.hb-logo-lamosa { height: 88px; }
+.hb-logo-sl { height: 84px; }
+.hb-logo-lamosa { height: 116px; }
 @media (max-width: 820px) {
   .hb-logo-sl { height: 46px; }
   .hb-logo-lamosa { height: 66px; }
