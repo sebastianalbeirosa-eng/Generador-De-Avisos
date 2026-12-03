@@ -527,6 +527,16 @@
           <div class="sup-list mt-3" id="users-list"></div>
         </div>
 
+        <div class="card card-pad mt-3">
+          <h2 class="h3">Mantenimiento y limpieza anual (&gt; 1 año)</h2>
+          <p class="muted-sm">Elimina únicamente los avisos <strong>cerrados o resueltos</strong> con más de <strong>365 días</strong> de antigüedad (y sus fotos en Storage) para mantener libre la capacidad. Los avisos <strong>abiertos o en proceso</strong> con más de 1 año nunca se borran automáticamente: se muestran abajo para darles cierre primero.</p>
+          <div id="purge-summary" class="mt-3"></div>
+          <div class="row-actions mt-3">
+            <button class="btn btn-danger" id="btn-purge-old" type="button" data-action="purge-old">Limpiar avisos cerrados (&gt; 1 año)</button>
+            <button class="btn btn-light" type="button" data-action="refresh-purge">Actualizar estado</button>
+          </div>
+        </div>
+
         <form class="card card-pad mt-3" id="config-form">
           <h2 class="h3">Datos generales de la planta</h2>
           <div class="field mt-3">

@@ -3093,6 +3093,88 @@
     setTimeout(function () { if ($("#modal-reset-pwd")) $("#modal-reset-pwd").focus(); }, 60);
   }
 
+  function loadPurgePreview() {
+    var box = $("#purge-summary");
+    var btn = $("#btn-purge-old");
+    var s = session();
+    if (!box || !sb || !s || !s.token || !isAdmin()) return;
+    box.innerHTML = '<p class="muted-sm">Consultando avisos con más de 365 días en Supabase…</p>';
+    sb.rpc("rpc_admin_purge_preview", { p_token: s.token, p_days: 365 }).then(function (res) {
+      if (res.error || !res.data || !res.data.ok) {
+        box.innerHTML = '<div class="note"><span>Ejecutá el último <code>supabase-setup.sql</code> en Supabase para habilitar el control de limpieza anual.</span></div>';
+        if (btn) btn.disabled = true;
+        return;
+      }
+      var d = res.data;
+      var closedCount = Number(d.closed_count) || 0;
+      var closedPhotos = Number(d.closed_photos_count) || 0;
+      var openCount = Number(d.open_count) || 0;
+      var openList = Array.isArray(d.open_reports) ? d.open_reports : [];
+
+      var html = '<div class="note ' + (closedCount ? "note-warn" : "note-ok") + '"><span>' +
+        "<strong>Listos para borrar (cerrados/resueltos &gt; 365 días):</strong> " + closedCount + " aviso(s)" +
+        (closedPhotos ? (" · " + closedPhotos + " foto(s)") : "") + ".</span></div>";
+
+      if (openCount > 0) {
+        var links = openList.map(function (r) {
+          return '<a class="badge b-alta" style="text-decoration:none" href="#/gestion/' + encodeURIComponent(r.code) + '">' +
+            esc(r.code) + " · " + esc(r.equipment) + "</a>";
+        }).join(" ");
+        html += '<div class="note note-warn mt-2"><span><strong>Atención: hay ' + openCount +
+          ' aviso(s) abiertos o en proceso con más de 1 año.</strong> No se borran automáticamente: dales cierre antes de purgar.<div class="chips mt-2">' +
+          links + "</div></span></div>";
+      }
+      box.innerHTML = html;
+      if (btn) btn.disabled = closedCount === 0;
+    });
+  }
+
+  function runAdminPurgeOld() {
+    var s = session();
+    if (!isAdmin() || !s || !s.token) return;
+    openModal({
+      title: "Confirmar limpieza anual (> 1 año)",
+      body: "<p>Se eliminarán definitivamente de Supabase los avisos <strong>cerrados o resueltos con más de 365 días</strong> y sus fotos asociadas en Storage.</p>" +
+        "<p class=\"muted-sm mt-2\">Los avisos abiertos o en proceso NO se borrarán, y tu planilla de Google Sheets conserva el historial.</p>",
+      confirmText: "Sí, limpiar cerrados > 1 año",
+      danger: true,
+      onConfirm: function () {
+        var btn = $("#btn-purge-old");
+        if (btn) { btn.disabled = true; btn.textContent = "Limpiando…"; }
+        fetch("/api/purge", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: s.token, days: 365 })
+        }).then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        }).then(function (data) {
+          if (!data || !data.ok) throw new Error((data && data.error) || "Error en limpieza.");
+          toast("Limpieza completada: " + data.deletedReports + " aviso(s) y " + (data.deletedPhotos || 0) + " foto(s) eliminadas.", "ok");
+          if (data.storageSkipped && data.deletedReports > 0) {
+            toast("Aviso: configurá SUPABASE_SERVICE_ROLE_KEY en Netlify para borrar también las fotos físicas en Storage.", "warn");
+          }
+          syncFromSupabase();
+          loadPurgePreview();
+        }).catch(function () {
+          // Fallback directo a RPC si se prueba fuera de Netlify (borra DB, sin Storage API)
+          sb.rpc("rpc_admin_purge_old_reports", { p_token: s.token, p_days: 365 }).then(function (res) {
+            if (res.error || !res.data || !res.data.ok) {
+              toast((res.data && res.data.error) || "No se pudo ejecutar la limpieza anual.", "error");
+              return;
+            }
+            toast("Limpieza en base completada: " + (res.data.deleted_reports || 0) + " aviso(s) eliminados.", "ok");
+            syncFromSupabase();
+            loadPurgePreview();
+          });
+        }).then(function () {
+          if (btn) { btn.disabled = false; btn.textContent = "Limpiar avisos cerrados (> 1 año)"; }
+        });
+        return true;
+      }
+    });
+  }
+
   function renderConfig() {
     if (!isAdmin()) return;
     var set = state.settings;
@@ -3100,6 +3182,7 @@
     renderCustomAreasList();
     renderSupervisorsList();
     loadAdminUsers();
+    loadPurgePreview();
     if ($("#cfg-planta")) $("#cfg-planta").value = set.planta || "";
     var note = $("#config-role-note");
     if (note) {
@@ -3417,6 +3500,8 @@
 
     if (action === "logout") { event.preventDefault(); logout(); return; }
     if (action === "change-my-pin") { event.preventDefault(); openChangeMyPinModal(false); return; }
+    if (action === "purge-old") { runAdminPurgeOld(); return; }
+    if (action === "refresh-purge") { loadPurgePreview(); return; }
     if (action === "user-reset-pwd") {
       openResetPasswordModal(actionEl.getAttribute("data-user-id") || "");
       return;

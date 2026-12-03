@@ -104,11 +104,14 @@ function doPost(e) {
     }
 
     const r = payload.report || {};
-    if (!r.code) {
+    if (payload.action === "reminder") {
+      // Modo alerta mensual (no modifica filas de Sheets, solo envía el correo de recordatorio)
+    } else if (!r.code) {
       return ContentService.createTextOutput(JSON.stringify({ ok: false, error: "Missing report code" }))
         .setMimeType(ContentService.MimeType.JSON);
     }
 
+    if (r.code) {
     const lock = LockService.getScriptLock();
     lock.waitLock(10000);
 
@@ -156,6 +159,7 @@ function doPost(e) {
       styleStatusCell_(sheet.getRange(targetRow, 3), r.status);
     } finally {
       lock.releaseLock();
+    }
     }
 
     let emailSent = false;

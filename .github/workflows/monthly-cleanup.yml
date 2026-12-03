@@ -1,0 +1,32 @@
+name: Monthly Cleanup Old Reports
+
+on:
+  schedule:
+    # Día 1 de cada mes a las 12:00 UTC (09:00 Argentina)
+    - cron: '0 12 1 * *'
+  workflow_dispatch:
+
+jobs:
+  purge-old-reports:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger monthly cleanup (>365 days closed + alert open)
+        env:
+          NETLIFY_SITE_URL: ${{ secrets.NETLIFY_SITE_URL }}
+          CLEANUP_CRON_SECRET: ${{ secrets.CLEANUP_CRON_SECRET }}
+        run: |
+          if [ -z "$NETLIFY_SITE_URL" ] || [ -z "$CLEANUP_CRON_SECRET" ]; then
+            echo "Configurá los Secrets NETLIFY_SITE_URL y CLEANUP_CRON_SECRET en GitHub para activar la limpieza automática."
+            exit 0
+          fi
+          URL="${NETLIFY_SITE_URL%/}/api/purge"
+          RESP=$(curl -sS -w "\n%{http_code}" -X POST "$URL" \
+            -H "Content-Type: application/json" \
+            -H "x-cron-secret: $CLEANUP_CRON_SECRET" \
+            -d '{"days":365}')
+          BODY=$(echo "$RESP" | sed '$d')
+          CODE=$(echo "$RESP" | tail -n1)
+          echo "HTTP $CODE: $BODY"
+          if [ "$CODE" -ne 200 ]; then
+            exit 1
+          fi

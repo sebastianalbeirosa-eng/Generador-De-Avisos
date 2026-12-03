@@ -1140,6 +1140,117 @@ begin
 end;
 $$;
 
+-- Vista previa de limpieza anual (>365 días): separa cerrados (purgables) de abiertos (requieren cierre)
+create or replace function public.rpc_admin_purge_preview(p_token text, p_days int default 365)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_user public.app_users%rowtype;
+  v_days int := greatest(coalesce(p_days, 365), 365);
+  v_cutoff timestamptz := now() - make_interval(days => v_days);
+  v_closed_count int;
+  v_closed_photos int;
+  v_open_count int;
+  v_open_list jsonb;
+begin
+  v_user := public._session_user(p_token);
+  if v_user.id is null or v_user.role <> 'admin' then
+    return jsonb_build_object('ok', false, 'error', 'Solo el Administrador puede consultar la limpieza anual.');
+  end if;
+
+  select count(*) into v_closed_count
+  from public.reports
+  where status in ('cerrado', 'resuelto') and created_at < v_cutoff;
+
+  select count(*) into v_closed_photos
+  from public.report_photos rp
+  join public.reports r on r.id = rp.report_id
+  where r.status in ('cerrado', 'resuelto') and r.created_at < v_cutoff;
+
+  select count(*) into v_open_count
+  from public.reports
+  where status in ('abierto', 'en_proceso') and created_at < v_cutoff;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'code', r.code,
+    'equipment', r.equipment,
+    'status', r.status,
+    'type', r.type,
+    'created_at', r.created_at
+  ) order by r.created_at asc), '[]'::jsonb)
+  into v_open_list
+  from (
+    select code, equipment, status, type, created_at
+    from public.reports
+    where status in ('abierto', 'en_proceso') and created_at < v_cutoff
+    order by created_at asc
+    limit 50
+  ) r;
+
+  return jsonb_build_object(
+    'ok', true,
+    'days', v_days,
+    'closed_count', v_closed_count,
+    'closed_photos_count', v_closed_photos,
+    'open_count', v_open_count,
+    'open_reports', v_open_list
+  );
+end;
+$$;
+
+-- Purga de avisos CERRADOS/RESUELTOS con más de 1 año (nunca borra abiertos ni en proceso)
+create or replace function public.rpc_admin_purge_old_reports(p_token text, p_days int default 365)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_user public.app_users%rowtype;
+  v_days int := greatest(coalesce(p_days, 365), 365);
+  v_cutoff timestamptz := now() - make_interval(days => v_days);
+  v_paths jsonb;
+  v_deleted int := 0;
+  v_open_count int := 0;
+begin
+  v_user := public._session_user(p_token);
+  if v_user.id is null or v_user.role <> 'admin' then
+    return jsonb_build_object('ok', false, 'error', 'Solo el Administrador puede ejecutar la limpieza anual.');
+  end if;
+
+  select coalesce(jsonb_agg(rp.storage_path), '[]'::jsonb)
+  into v_paths
+  from public.report_photos rp
+  join public.reports r on r.id = rp.report_id
+  where r.status in ('cerrado', 'resuelto')
+    and r.created_at < v_cutoff
+    and rp.storage_path is not null
+    and btrim(rp.storage_path) <> '';
+
+  delete from public.reports
+  where status in ('cerrado', 'resuelto')
+    and created_at < v_cutoff;
+
+  get diagnostics v_deleted = row_count;
+
+  select count(*) into v_open_count
+  from public.reports
+  where status in ('abierto', 'en_proceso')
+    and created_at < v_cutoff;
+
+  return jsonb_build_object(
+    'ok', true,
+    'days', v_days,
+    'deleted_reports', v_deleted,
+    'storage_paths', v_paths,
+    'open_pending_count', v_open_count
+  );
+end;
+$$;
+
 -- --------------------------------------------------------------------------
 -- 9. ROW LEVEL SECURITY (RLS) ESTRICTO Y PERMISOS MÍNIMOS
 -- --------------------------------------------------------------------------
@@ -1219,6 +1330,8 @@ grant execute on function public.rpc_admin_upsert_supervisor(text, text, text, t
 grant execute on function public.rpc_admin_delete_supervisor(text, text) to anon, authenticated;
 grant execute on function public.rpc_admin_upsert_custom_area(text, text, text) to anon, authenticated;
 grant execute on function public.rpc_admin_delete_custom_area(text, text) to anon, authenticated;
+grant execute on function public.rpc_admin_purge_preview(text, int) to anon, authenticated;
+grant execute on function public.rpc_admin_purge_old_reports(text, int) to anon, authenticated;
 
 -- --------------------------------------------------------------------------
 -- 10. STORAGE BUCKET PARA FOTOS (avisos-fotos) BLINDADO
