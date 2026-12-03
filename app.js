@@ -549,6 +549,7 @@
         if ($("#success-tracking")) $("#success-tracking").setAttribute("href", "#/aviso/" + encodeURIComponent(report.code));
       }
       saveState(true);
+      report.employeeId = "••••";
       if (typeof onCreated === "function") onCreated(true);
       var phJobs = (photoEntries || []).map(function (pe) {
         return sbUploadPhoto(report._sbId, report.code, pe.id, "reporte", pe.dataUrl);
@@ -951,7 +952,7 @@
       "",
       "*Sector del problema:* " + report.equipment + (report.location ? " (" + report.location + ")" : ""),
       "*Prioridad:* " + sev.label,
-      "*Reportado por:* " + report.employeeName + " · Legajo " + report.employeeId,
+      "*Reportado por:* " + report.employeeName,
       "*Sector del operario:* " + report.operatorSector + " · " + report.shift,
       "",
       "*Detalle:* " + report.description,
@@ -1068,7 +1069,7 @@
   function encodeShare(report) {
     return b64urlEncode(JSON.stringify({
       c: report.code, t: report.type, s: report.severity, eq: report.equipment,
-      lo: report.location, de: report.description, n: report.employeeName, lg: report.employeeId,
+      lo: report.location, de: report.description, n: report.employeeName, lg: "",
       sec: report.operatorSector, sh: report.shift, ca: report.createdAt, du: report.dueAt, st: report.status
     }));
   }
@@ -1459,14 +1460,14 @@
       if (!raw) return;
       var saved = JSON.parse(raw);
       form.employeeName = saved.employeeName || "";
-      form.employeeId = saved.employeeId || "";
+      form.employeeId = "";
       form.operatorSector = saved.operatorSector || "Prensas";
       form.shift = saved.shift || "";
       form.phone = saved.phone || "";
       if (!form.equipment) form.equipment = saved.equipment || "";
       form.location = saved.location || "";
       if ($("#f-name")) $("#f-name").value = form.employeeName;
-      if ($("#f-legajo")) $("#f-legajo").value = form.employeeId;
+      if ($("#f-legajo")) $("#f-legajo").value = "";
       if ($("#f-sector")) $("#f-sector").value = form.operatorSector;
       if ($("#f-phone")) $("#f-phone").value = form.phone;
       if ($("#f-equipment")) {
@@ -1480,7 +1481,7 @@
   function saveOperator() {
     try {
       localStorage.setItem(LS_OPERATOR, JSON.stringify({
-        employeeName: form.employeeName, employeeId: form.employeeId,
+        employeeName: form.employeeName,
         operatorSector: form.operatorSector, shift: form.shift, phone: form.phone,
         equipment: form.equipment, location: form.location
       }));
@@ -1705,7 +1706,7 @@
     var root = $("#summary");
     if (!root) return;
     var rows = [
-      ["Operario", form.employeeName + " · Legajo " + form.employeeId],
+      ["Operario", form.employeeName],
       ["Sector / turno", form.operatorSector + " · " + form.shift],
       ["Tipo", form.type ? TYPES[form.type].label : "—"],
       ["Prioridad", form.severity ? SEVERITIES[form.severity].label + " · " + SEVERITIES[form.severity].desc : "—"],
@@ -1893,7 +1894,7 @@
       var rows = [
         ["Sector evento", report.equipment + (report.location ? " · " + report.location : "")],
         ["Prioridad", SEVERITIES[report.severity].label + " · " + SEVERITIES[report.severity].desc],
-        ["Operario", report.employeeName + " · Legajo " + report.employeeId],
+        ["Operario", report.employeeName],
         ["Sector / turno", report.operatorSector + " · " + report.shift]
       ];
       if (recNames.length) rows.push(["WhatsApp enviado a", recNames.join(", ")]);
@@ -2004,7 +2005,7 @@
       badgeType(r.type) + badgeSeverity(r.severity) + (due.tone === "late" ? '<span class="badge b-late">Vencido</span>' : "") + "</div>" +
       '<div class="report-title">' + esc(r.equipment) + (r.location ? ' <span>· ' + esc(r.location) + "</span>" : "") + "</div>" +
       '<div class="report-desc">' + esc(r.description) + "</div>" +
-      '<div class="report-who">' + esc(r.employeeName) + " · Legajo " + esc(r.employeeId) + " · " + esc(r.shift) + " · " + esc(rel(r.createdAt)) +
+      '<div class="report-who">' + esc(r.employeeName) + " · " + esc(r.shift) + " · " + esc(rel(r.createdAt)) +
       (r.assignedTo ? " · Resp.: " + esc(r.assignedTo) : "") + "</div></div>" +
       '<div class="report-side">' + badgeStatus(r.status) +
       '<span class="sla ' + (due.tone === "late" ? "late" : due.tone === "warn" ? "warn" : "") + '">' + esc(due.text) + "</span>" +
@@ -2081,7 +2082,6 @@
       ["Tipo", TYPES[report.type].label],
       ["Prioridad", SEVERITIES[report.severity].label + " · " + SEVERITIES[report.severity].desc],
       ["Operario", report.employeeName],
-      ["Legajo", report.employeeId],
       ["Sector / turno", report.operatorSector + " · " + report.shift],
       ["Registrado", fmtDT(report.createdAt)],
       ["Responsable", report.assignedTo || "Sin asignar"],
@@ -2145,7 +2145,7 @@
           '<h3 class="h4">Validación del operario · Cierre definitivo</h3>' +
           '<p class="muted-sm mt-1">El área indicó que el problema fue solucionado. Si sos <strong>' + esc(report.employeeName) + '</strong>, ingresá tu legajo para confirmar el cierre o reabrir el aviso si el problema continúa.</p>' +
           '<div class="field mt-2"><label for="op-close-legajo">Tu número de Legajo <b>*</b></label>' +
-          '<input id="op-close-legajo" type="text" maxlength="20" placeholder="Ingresá tu legajo para validar" /></div>' +
+          '<input id="op-close-legajo" type="password" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="Ingresá tu legajo para validar" /></div>' +
           '<div class="field mt-2"><label for="op-close-note">Observación <span class="opt">(opcional al confirmar · obligatoria si rechazás)</span></label>' +
           '<textarea id="op-close-note" rows="2" maxlength="1000" placeholder="Ej.: Verificado en línea, quedó funcionando bien / Sigue perdiendo aceite..."></textarea></div>' +
           '<div class="row-actions mt-3">' +
@@ -2456,7 +2456,7 @@
       badgeType(r.type) + badgeSeverity(r.severity) + (due.tone === "late" ? '<span class="badge b-late">Vencido</span>' : "") + "</div>" +
       '<div class="report-title">' + esc(r.equipment) + (r.location ? ' <span>· ' + esc(r.location) + "</span>" : "") + "</div>" +
       '<div class="report-desc">' + esc(r.description) + "</div>" +
-      '<div class="report-who">' + esc(r.employeeName) + " · Legajo " + esc(r.employeeId) + " · " + esc(r.shift) + " · " + esc(rel(r.createdAt)) + "</div></div>" +
+      '<div class="report-who">' + esc(r.employeeName) + " · " + esc(r.shift) + " · " + esc(rel(r.createdAt)) + "</div></div>" +
       '<div class="report-side">' + badgeStatus(r.status) +
       '<span class="sla ' + (due.tone === "late" ? "late" : due.tone === "warn" ? "warn" : "") + '">' + esc(due.text) + "</span>" +
       '<span class="report-open">Gestionar →</span></div></a>';
@@ -2605,7 +2605,7 @@
         return;
       }
       var newStatus = res.data.status || (approve ? "cerrado" : "en_proceso");
-      var author = report.employeeName + " (Legajo " + report.employeeId + ")";
+      var author = report.employeeName + " (Operario)";
       var evNote = approve
         ? (note ? "Conformidad del operario: " + note : "El operario verificó la solución y confirmó el cierre definitivo.")
         : ("Solución rechazada por el operario: " + note);
@@ -3299,10 +3299,10 @@
 
   function exportCsv() {
     var header = ["Codigo", "Fecha", "Tipo", "Prioridad", "Estado", "Equipo", "Ubicacion", "Descripcion",
-      "Operario", "Legajo", "Sector", "Turno", "Responsable", "Plazo", "Resuelto", "Resolucion", "WhatsApp"];
+      "Operario", "Sector", "Turno", "Responsable", "Plazo", "Resuelto", "Resolucion", "WhatsApp"];
     var rows = state.reports.slice().sort(function (a, b) { return new Date(b.createdAt) - new Date(a.createdAt); }).map(function (r) {
       return [r.code, fmtDT(r.createdAt), TYPES[r.type].label, SEVERITIES[r.severity].label, STATUSES[r.status].label,
-        r.equipment, r.location, r.description, r.employeeName, r.employeeId, r.operatorSector, r.shift,
+        r.equipment, r.location, r.description, r.employeeName, r.operatorSector, r.shift,
         r.assignedTo || "", fmtDT(r.dueAt), fmtDT(r.resolvedAt), r.resolution || "", r.whatsappSentAt ? "SI" : "NO"];
     });
     var csv = "\uFEFF" + [header].concat(rows).map(function (row) {
@@ -3393,7 +3393,7 @@
       '<p class="eyebrow">Importar aviso</p><h1 class="h2">' + esc(data.code) + "</h1>" +
       '<div class="detail-flags mt-2">' + badgeType(data.type) + badgeSeverity(data.severity) + badgeStatus(data.status) + "</div>" +
       '<div class="card card-pad mt-3"><dl class="data-list">' +
-      [["Equipo", data.equipment + (data.location ? " · " + data.location : "")], ["Operario", data.employeeName + " · Legajo " + data.employeeId],
+      [["Equipo", data.equipment + (data.location ? " · " + data.location : "")], ["Operario", data.employeeName],
         ["Sector / turno", data.operatorSector + " · " + data.shift], ["Registrado", fmtDT(data.createdAt)], ["Plazo", fmtDT(data.dueAt)],
         ["Detalle", data.description]]
         .map(function (row) { return "<div><dt>" + esc(row[0]) + "</dt><dd>" + esc(row[1]) + "</dd></div>"; }).join("") + "</dl></div>" +

@@ -31,9 +31,20 @@ create table if not exists public.reports (
   whatsapp_sent_at timestamptz,
   due_at timestamptz not null,
   recipients jsonb not null default '[]'::jsonb,
+  employee_id_hash text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.reports add column if not exists employee_id_hash text not null default '';
+
+-- Migrar legajos previos a hash bcrypt y enmascarar employee_id para que nunca quede expuesto
+update public.reports
+set employee_id_hash = extensions.crypt(lower(btrim(employee_id)), extensions.gen_salt('bf', 8)),
+    employee_id = '••••'
+where coalesce(employee_id_hash, '') = ''
+  and btrim(coalesce(employee_id, '')) <> ''
+  and employee_id <> '••••';
 
 -- Constraints anti-spam y validación estricta en servidor (idempotentes)
 alter table public.reports drop constraint if exists chk_reports_employee_name_len;
@@ -728,14 +739,15 @@ begin
   v_due := v_now + make_interval(hours => v_sla);
 
   insert into public.reports (
-    code, employee_name, employee_id, operator_sector, shift, phone,
+    code, employee_name, employee_id, employee_id_hash, operator_sector, shift, phone,
     type, severity, equipment, location, description,
     status, assigned_to, resolution, resolved_at, whatsapp_sent_at,
     due_at, recipients, created_at, updated_at
   ) values (
     '',
     left(btrim(p_employee_name), 90),
-    left(btrim(p_employee_id), 20),
+    '••••',
+    extensions.crypt(lower(btrim(p_employee_id)), extensions.gen_salt('bf', 8)),
     left(btrim(p_operator_sector), 80),
     left(btrim(p_shift), 40),
     left(btrim(coalesce(p_phone, '')), 30),
@@ -1285,7 +1297,15 @@ begin
     return jsonb_build_object('ok', false, 'error', 'Este aviso debe estar en estado Resuelto para validar su cierre.');
   end if;
 
-  if v_legajo = '' or v_legajo <> lower(btrim(coalesce(v_rep.employee_id, ''))) then
+  if v_legajo = '' then
+    return jsonb_build_object('ok', false, 'error', 'El legajo no coincide con el operario que generó este aviso.');
+  end if;
+
+  if coalesce(v_rep.employee_id_hash, '') <> '' then
+    if v_rep.employee_id_hash <> extensions.crypt(v_legajo, v_rep.employee_id_hash) then
+      return jsonb_build_object('ok', false, 'error', 'El legajo no coincide con el operario que generó este aviso.');
+    end if;
+  elsif v_legajo <> lower(btrim(coalesce(v_rep.employee_id, ''))) then
     return jsonb_build_object('ok', false, 'error', 'El legajo no coincide con el operario que generó este aviso.');
   end if;
 
@@ -1293,7 +1313,7 @@ begin
     return jsonb_build_object('ok', false, 'error', 'Indicá brevemente por qué no quedó resuelto (mínimo 5 caracteres).');
   end if;
 
-  v_author := left(v_rep.employee_name || ' (Legajo ' || v_rep.employee_id || ')', 90);
+  v_author := left(v_rep.employee_name || ' (Operario)', 90);
 
   if coalesce(p_approve, false) then
     v_new_status := 'cerrado';

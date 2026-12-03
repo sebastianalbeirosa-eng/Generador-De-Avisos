@@ -98,7 +98,7 @@ function buildEmailHtml(report, trackingUrl, photoUrls, action) {
         </div>
         <table style="width:100%;border-collapse:collapse;font-size:13px;">
           <tr><td style="padding:7px 0;color:#64748b;width:150px;border-bottom:1px solid #f1efea;">Sector del evento</td><td style="padding:7px 0;font-weight:700;border-bottom:1px solid #f1efea;">${escHtml(report.equipment)}${report.location ? " · " + escHtml(report.location) : ""}</td></tr>
-          <tr><td style="padding:7px 0;color:#64748b;border-bottom:1px solid #f1efea;">Reportado por</td><td style="padding:7px 0;font-weight:600;border-bottom:1px solid #f1efea;">${escHtml(report.employee_name)} (Legajo ${escHtml(report.employee_id)})</td></tr>
+          <tr><td style="padding:7px 0;color:#64748b;border-bottom:1px solid #f1efea;">Reportado por</td><td style="padding:7px 0;font-weight:600;border-bottom:1px solid #f1efea;">${escHtml(report.employee_name)}</td></tr>
           <tr><td style="padding:7px 0;color:#64748b;border-bottom:1px solid #f1efea;">Sector / Turno</td><td style="padding:7px 0;font-weight:600;border-bottom:1px solid #f1efea;">${escHtml(report.operator_sector)} · ${escHtml(report.shift)}</td></tr>
           <tr><td style="padding:7px 0;color:#64748b;border-bottom:1px solid #f1efea;">Fecha de carga</td><td style="padding:7px 0;font-weight:600;border-bottom:1px solid #f1efea;">${escHtml(formatDateAR(report.created_at))}</td></tr>
           ${isClosed && report.resolved_at ? `<tr><td style="padding:7px 0;color:#64748b;border-bottom:1px solid #f1efea;">Fecha de cierre</td><td style="padding:7px 0;font-weight:600;border-bottom:1px solid #f1efea;">${escHtml(formatDateAR(report.resolved_at))}</td></tr>` : ""}
@@ -261,7 +261,7 @@ async function processNotify({ code, action, originHeader }) {
           location: report.location || "",
           description: report.description,
           employeeName: report.employee_name,
-          employeeId: report.employee_id,
+          employeeId: "Privado",
           operatorSector: report.operator_sector,
           shift: report.shift,
           assignedTo: report.assigned_to || "",
